@@ -253,18 +253,25 @@ export function boot(store) {
     return l('Materiais', money(r.mat)) + l('Mão de obra (' + (numRaw(d.horas) || 0) + ' h × ' + money(num(cfg().hora)) + ')', money(r.mao)) + l('Indiretos e embalagem', money(r.ind + r.emb)) + '<hr>' + l('Custo', money(r.custo)) + l('Preço sugerido (margem ' + r.margem + '%)', money(r.sug), true);
   }
 
+  const UNS = [['', 'Escolha'], ['m', 'm (metro)'], ['cm', 'cm'], ['un', 'un (unidade)'], ['par', 'par'], ['pct', 'pacote'], ['rolo', 'rolo'], ['cone', 'cone'], ['tubo', 'tubo'], ['kg', 'kg'], ['g', 'g'], ['l', 'l (litro)'], ['ml', 'ml']];
+  const fornecedores = () => Array.from(new Set(S.insumos.map(i => String(i.fornecedor || '').trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  const CATS_INS = ['Tecidos', 'Aviamentos', 'Diversos'];
+  const catIns = i => { const c = String(i.categoria || '').trim(); if (CATS_INS.includes(c)) return c; if (c === 'Aviamentos' || /^cordas/i.test(c)) return 'Aviamentos'; return 'Diversos'; };
   function vInsumos() {
     const av = avisosPreco(); const ult = ultimoPreco();
     const alerta = Object.keys(av.reduce((a, x) => { x.mud.forEach(m => a[norm(m.nome)] = m); return a; }, {})).length;
     const txt = av.length ? av.map(a => a.mud.map(m => '<div class="am"><b>' + esc(m.nome) + '</b>: de ' + money(m.de) + ' para ' + money(m.para) + ' por ' + esc(m.un || 'unidade') + ' <small>(' + esc(a.peca.nome) + ')</small></div>').join('')).join('') : '';
-    const lista = S.insumos.slice().sort((a, b) => (b.data || '').localeCompare(a.data || '') || (b.criado || 0) - (a.criado || 0));
+    const cats = CATS_INS.map(c => ({ c, l: S.insumos.filter(i => catIns(i) === c).sort((x, y) => String(x.nome || '').localeCompare(String(y.nome || ''), 'pt-BR') || (y.data || '').localeCompare(x.data || '')) }));
+    const ab = S.insAb || {};
+    const lin = i => '<button class="card row" data-act="editar" data-v="insumos:' + i.id + '"><span class="tt"><b>' + esc(i.nome) + (i.cor ? ' <span class="cor">' + esc(i.cor) + '</span>' : '') + '</b><small>' + esc(i.fornecedor || '') + (i.data ? ' · ' + fmtData(i.data) : '') + ' · ' + esc(String(i.qtd)) + ' ' + esc(i.un || '') + '</small></span><b>' + money(numRaw(i.preco)) + '</b></button>';
+    const grupos = cats.map(g => '<div class="ins-g"><button class="ins-h" data-act="ins-cat" data-v="' + g.c + '" aria-expanded="' + (ab[g.c] ? 'true' : 'false') + '"><span><b>' + g.c + '</b> <small>' + g.l.length + (g.l.length === 1 ? ' item' : ' itens') + '</small></span><i class="chv' + (ab[g.c] ? ' up' : '') + '">›</i></button>' + (ab[g.c] ? '<div class="lista">' + (g.l.length ? g.l.map(lin).join('') : '<p class="vazio">Nada aqui ainda.</p>') + '</div>' : '') + '</div>').join('');
     return tela(topo('Mais', 'mais') + head('Insumos', S.insumos.length + ' compras') + (av.length ? '<div class="alerta">' + svg('alerta', 20, '#6B5120') + '<div>' + txt + '</div><button class="btn gold" data-act="atualizar-precos">Atualizar preço</button></div>' : '') +
-      '<div class="lista">' + (lista.length ? lista.map(i => '<button class="card row" data-act="editar" data-v="insumos:' + i.id + '"><span class="tt"><b>' + esc(i.nome) + '</b><small>' + esc(i.fornecedor || '') + (i.data ? ' · ' + fmtData(i.data) : '') + ' · ' + esc(String(i.qtd)) + ' ' + esc(i.un || '') + '</small></span><b>' + money(numRaw(i.preco)) + '</b></button>').join('') : '<p class="vazio">Nenhuma compra ainda.</p>') + '</div>' + fab('Nova compra', 'novo-insumos'));
+      (S.insumos.length ? grupos : '<p class="vazio">Nenhuma compra ainda.</p>') + fab('Nova compra', 'novo-insumos'));
   }
   function vFormInsumo() {
-    const d = S.draft; const pu = numRaw(d.qtd) > 0 ? numRaw(d.preco) / numRaw(d.qtd) : 0;
-    return tela(topo('Insumos') + '<div class="tit">' + (d.id ? 'Compra' : 'Nova compra') + '</div>' + inp('Material', 'nome', { ph: 'Ex.: Corda 6 mm' }) + inp('Fornecedor', 'fornecedor') + inp('Categoria', 'categoria', { ph: 'Ex.: Cordas, Aviamentos' }) + inp('Data da compra', 'data', { type: 'date' }) +
-      '<div class="duo2">' + inp('Quantidade', 'qtd', { mode: 'decimal' }) + inp('Unidade', 'un', { ph: 'm, un, kg' }) + '</div>' + inp('Valor total pago (R$)', 'preco', { mode: 'decimal' }) +
+    const d = S.draft; d.categoria = catIns(d); const pu = numRaw(d.qtd) > 0 ? numRaw(d.preco) / numRaw(d.qtd) : 0;
+    return tela(topo('Insumos') + '<div class="tit">' + (d.id ? 'Compra' : 'Nova compra') + '</div>' + inp('Material', 'nome', { ph: 'Ex.: Corda 6 mm' }) + sel('Fornecedor', 'fornecedor', [['', 'Escolha']].concat(fornecedores().concat(d.fornecedor && d.fornecedor !== '__novo' && !fornecedores().includes(d.fornecedor) ? [d.fornecedor] : []).map(f => [f, f])).concat([['__novo', '+ Novo fornecedor…']])) + (d.fornecedor === '__novo' ? inp('Nome do novo fornecedor', 'fornNovo', { ph: 'Ex.: Casa das Linhas' }) : '') + sel('Categoria', 'categoria', CATS_INS) + inp('Cor (opcional)', 'cor', { ph: 'Ex.: Azul marinho' }) + inp('Data da compra', 'data', { type: 'date' }) +
+      '<div class="duo2">' + inp('Quantidade', 'qtd', { mode: 'decimal' }) + sel('Unidade', 'un', UNS.concat(d.un && !UNS.some(u => u[0] === d.un) ? [[d.un, d.un]] : [])) + '</div>' + inp('Valor total pago (R$)', 'preco', { mode: 'decimal' }) +
       '<p class="mut sm" id="pu">Preço por unidade: ' + money(pu) + '</p>' + barra(d.id ? 'excluir' : '', 'insumos'));
   }
   function vVendas() {
@@ -522,7 +529,7 @@ export function boot(store) {
       agenda: { titulo: '', data: S.dia, hora: '', obs: '' },
       clientes: { nome: '', whats: '', insta: '', med: {}, medData: '', obs: '' },
       pecas: { nome: '', colecao: 'Coleção Initium', tipo: 'Corda', mats: [], horas: '', emb: '', margem: '', preco: '', vitrine: true, texto: '', fotos: [], maq: { agulha: '', tensao: '', ponto: '', comp: '', larg: '', obs: '' } },
-      insumos: { nome: '', fornecedor: '', categoria: '', data: iso(new Date()), qtd: '1', un: '', preco: '' },
+      insumos: { nome: '', fornecedor: '', categoria: 'Tecidos', cor: '', data: iso(new Date()), qtd: '1', un: '', preco: '' },
       ajustes: { clienteId: '', clienteNome: '', prazo: '', tipo: 'Orçamento', status: 'Aguardando', urgente: false, abat: '', obs: '', servs: [] },
       vendas: { descricao: '', clienteId: '', data: iso(new Date()), valor: '', custo: '' },
       config: clone(cfg())
@@ -560,7 +567,7 @@ export function boot(store) {
       if (!d.nome.trim()) return toast('Escreva o nome da peça');
       d.mats = (d.mats || []).filter(m => (m.nome || '').trim()); const r = calcPeca(d); d.preco = String(d.preco).trim() === '' ? r.sug : numRaw(d.preco); await salvar(col, d);
     }
-    else if (col === 'insumos') { if (!d.nome.trim()) return toast('Escreva o nome do material'); d.qtd = numRaw(d.qtd) || 1; d.preco = numRaw(d.preco); d.precoUn = d.preco / d.qtd; await salvar(col, d); }
+    else if (col === 'insumos') { if (!d.nome.trim()) return toast('Escreva o nome do material'); if (d.fornecedor === '__novo') { d.fornecedor = String(d.fornNovo || '').trim(); } delete d.fornNovo; d.qtd = numRaw(d.qtd) || 1; d.preco = numRaw(d.preco); d.precoUn = d.preco / d.qtd; await salvar(col, d); }
     else if (col === 'ajustes') {
       d.servs = d.servs.filter(x => String(x.nome || '').trim()); if (!d.servs.length) return toast('Escolha ao menos um serviço');
       const antes = d.id ? S.ajustes.find(a => a.id === d.id) : null; const id = await salvar(col, d); const cc = calcAjuste(d);
@@ -602,7 +609,7 @@ export function boot(store) {
   document.addEventListener('input', e => { const el = e.target; if (el.dataset && el.dataset.f && S.draft && el.type !== 'checkbox' && el.tagName !== 'SELECT') setDraft(el); });
   document.addEventListener('change', e => {
     const el = e.target; if (el.id === 'arq' && el.files) { addFotos(el.files); return; } if (el.id === 'arqbk' && el.files && el.files[0]) { guard(importar)(el.files[0]); el.value = ''; return; }
-    if (el.dataset && el.dataset.f && S.draft) { setDraft(el); }
+    if (el.dataset && el.dataset.f && S.draft) { setDraft(el); if (S.sub === 'insumos' && el.dataset.f === 'fornecedor') rerender(true); }
   });
   async function addFotos(files) {
     lerTudo(); toast('Preparando foto…');
@@ -651,6 +658,7 @@ export function boot(store) {
       'aj-copiar': () => { lerTudo(); const t = notaTexto(S.draft); (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast('Texto copiado'), () => toast('Não consegui copiar')); },
       'card-peca': () => { lerTudo(); const d = S.draft, r = calcPeca(d), pr = String(d.preco).trim() === '' ? r.sug : numRaw(d.preco); abrir('cardpeca', { pecaId: d.id, nome: d.nome, colecao: d.colecao, texto: d.texto || '', fotos: (d.fotos || []).slice(), usar: (d.fotos || []).map((f, i) => i).slice(0, 4), preco: pr, mostrar: true }); },
       'card-foto': () => { lerTudo(); const u = S.draft.usar || [], i = +v, k = u.indexOf(i); if (k >= 0) { if (u.length > 1) u.splice(k, 1); } else if (u.length < 4) u.push(i); S.draft.usar = u; rerender(true); },
+      'ins-cat': () => { S.insAb = Object.assign({}, S.insAb); S.insAb[v] = !S.insAb[v]; rerender(true); },
       'tabela-card': () => abrir('tabcard', {}),
       'tabela-share': () => guard(tabelaFoto)(),
       'card-valor': () => { lerTudo(); S.draft.mostrar = v === '1'; rerender(true); },
