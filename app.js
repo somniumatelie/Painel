@@ -58,10 +58,11 @@ export function boot(store) {
     if (c.arred && sug > 0) { let b = Math.floor(sug) + 0.9; if (b < sug) b += 1; sug = Math.round(b * 100) / 100; }
     return { mat, mao, ind, emb, custo, sug, margem };
   }
+  const nomeIns = i => i.nome + (i.cor ? ' — ' + i.cor : '');
   function ultimoPreco() { // preço por unidade da compra mais recente de cada insumo
     const m = {};
     S.insumos.slice().sort((a, b) => ((a.data || '') + String(a.criado || 0).padStart(15, '0')).localeCompare((b.data || '') + String(b.criado || 0).padStart(15, '0')))
-      .forEach(i => { m[norm(i.nome)] = i; });
+      .forEach(i => { m[norm(nomeIns(i))] = i; if (i.cor) { const pk = norm(i.nome); if (!m[pk] || m[pk].cor) m[pk] = i; } });
     return m;
   }
   function avisosPreco() {
@@ -164,16 +165,23 @@ export function boot(store) {
     const cor = s => s === 'Entregue' ? 'ok' : (s === 'Aguardando prova' || s === 'Pronto') ? 'gold' : 'lil';
     return tela(head('Pedidos', S.pedidos.length + (S.pedidos.length === 1 ? ' pedido' : ' pedidos')) +
       '<div class="chips">' + ['Todos', 'Andamento', 'Entregar', 'Entregues'].map(f => chip(f, S.filtro === f, 'filtro', '', f)).join('') + '</div>' +
-      '<div class="lista">' + (lista.length ? lista.map(p => '<button class="card" data-act="editar" data-v="pedidos:' + p.id + '"><div class="l1"><b>' + esc(p.titulo || 'Pedido') + '</b><span class="mut">' + (p.prazo ? fmtData(p.prazo) : 'sem prazo') + '</span></div><div class="l1"><span class="mut">' + esc(nomeCliente(p.clienteId) || p.clienteNome || '') + '</span><span class="pill ' + cor(p.status) + '">' + esc(p.status) + '</span></div></button>').join('') : '<p class="vazio">Nenhum pedido ainda. Toque em “Novo pedido”.</p>') + '</div>' + fab('Novo pedido', 'novo-pedidos'));
+      '<div class="lista">' + (lista.length ? lista.map(p => '<button class="card" data-act="editar" data-v="pedidos:' + p.id + '"><div class="l1"><b>' + esc(p.titulo || 'Pedido') + '</b><span class="mut">' + (p.prazo ? fmtData(p.prazo) : 'sem prazo') + '</span></div><div class="l1"><span class="mut">' + esc(nomeCliente(p.clienteId) || p.clienteNome || '') + '</span><span class="pill ' + cor(p.status) + '">' + esc(p.status) + '</span>' + (p.vendaId ? ' <span class="pill ok">Vendido</span>' : '') + '</div></button>').join('') : '<p class="vazio">Nenhum pedido ainda. Toque em “Novo pedido”.</p>') + '</div>' + fab('Novo pedido', 'novo-pedidos'));
   }
   function nomeCliente(id) { const c = S.clientes.find(x => x.id === id); return c ? c.nome : ''; }
+  function optsPecas(sel) { return '<option value="">Outro item (digitar o nome)</option>' + S.pecas.slice().sort((x, y) => String(x.nome).localeCompare(String(y.nome), 'pt-BR')).map(p => '<option value="' + esc(p.id) + '"' + (sel === p.id ? ' selected' : '') + '>' + esc(p.nome) + ' — ' + money(precoPeca(p)) + '</option>').join(''); }
   function vFormPedido() {
-    const d = S.draft;
+    const d = S.draft, its = d.itens || [];
+    const linhas = its.map((it, i) => '<div class="mat"><div class="mh"><select class="in" data-f="itens.' + i + '.pecaId">' + optsPecas(it.pecaId || '') + '</select><button class="x" data-act="ped-del" data-v="' + i + '" aria-label="Remover item">' + svg('x', 18) + '</button></div>' +
+      (it.pecaId ? '' : '<input class="in" data-f="itens.' + i + '.nome" placeholder="Nome do item" value="' + esc(it.nome || '') + '">') +
+      '<div class="duo2"><label>Quantidade<input class="in" inputmode="decimal" data-f="itens.' + i + '.qtd" value="' + esc(it.qtd == null ? '' : it.qtd) + '"></label><label>Valor de cada (R$)<input class="in" inputmode="decimal" data-f="itens.' + i + '.vu" value="' + esc(it.vu == null ? '' : it.vu) + '"></label></div></div>').join('');
     return tela(topo('Pedidos') + '<div class="tit">' + (d.id ? 'Pedido' : 'Novo pedido') + '</div>' +
-      inp('O que vai fazer', 'titulo', { ph: 'Ex.: Vestido, barra de calça' }) +
+      inp('O que vai fazer', 'titulo', { ph: its.length ? 'Vazio = nomes dos itens' : 'Ex.: Vestido, barra de calça' }) +
       sel('Cliente', 'clienteId', [['', '— escolher —']].concat(S.clientes.slice().sort((a, b) => a.nome.localeCompare(b.nome)).map(c => [c.id, c.nome]))) +
-      inp('Prazo de entrega', 'prazo', { type: 'date' }) + inp('Valor (R$)', 'valor', { mode: 'decimal' }) +
+      inp('Prazo de entrega', 'prazo', { type: 'date' }) +
+      '<div class="rowh"><span class="sec2">Itens do pedido</span><span class="lk"><button data-act="ped-add">+ adicionar peça</button></span></div>' +
+      (its.length ? linhas + inp('Desconto (R$)', 'abat', { mode: 'decimal' }) + '<div class="calc" id="calc">' + calcAjHtml(calcAjuste(Object.assign({ multi: true }, d))) + '</div><button class="btn sec" data-act="nota-pedido" style="width:100%;flex:none;margin:8px 0 4px">Gerar notinha deste pedido</button>' : '<p class="mut sm">Escolha peças do seu catálogo (o valor vem do cadastro) ou digite um item avulso. Sem itens, informe só o valor abaixo.</p>' + inp('Valor (R$)', 'valor', { mode: 'decimal' })) +
       '<div class="lb">Situação</div><div class="chips wrap">' + STATUS.map(s => chip(s, d.status === s, 'set', 'status', s)).join('') + '</div>' +
+      '<label class="sw"><span><b>Converter em venda</b><small>' + (d.vendaId ? 'já está registrada em Vendas' : 'ao salvar, registra este pedido em Vendas') + '</small></span><input type="checkbox" data-f="vendido"' + (d.vendido ? ' checked' : '') + '></label>' +
       inp('Observações', 'obs', { area: true }) + barra(d.id ? 'excluir' : '', 'pedidos'));
   }
   function barra(excl, col) { return '<div class="barra">' + (excl ? '<button class="btn sec" data-act="excluir" data-v="' + col + '">Excluir</button>' : '') + '<button class="btn" data-act="salvar" data-v="' + col + '">Salvar</button></div>'; }
@@ -225,7 +233,7 @@ export function boot(store) {
     const grupos = COLECOES.concat(['Sem coleção']);
     const av = avisosPreco();
     const card = p => '<button class="card row" data-act="editar" data-v="pecas:' + p.id + '">' + ((p.fotos && p.fotos[0]) ? '<img class="th" src="' + p.fotos[0] + '" alt="">' : '<span class="th ph">' + svg('cam', 20, '#7A5FA0') + '</span>') + '<span class="tt"><b>' + esc(p.nome) + '</b><small>' + esc(p.tipo || '') + (p.vitrine ? ' · na vitrine' : '') + '</small></span><b>' + money(num(p.preco)) + '</b></button>';
-    return tela(head('Peças', S.pecas.length + (S.pecas.length === 1 ? ' peça' : ' peças')) + (av.length ? '<button class="aviso" data-act="ir" data-v="insumos">' + svg('alerta', 18, '#8C6B2E') + '<span>' + av.length + ' com preço de material desatualizado</span></button>' : '') +
+    return tela(head('Peças', S.pecas.length + (S.pecas.length === 1 ? ' peça' : ' peças')) + (S.pecas.length ? '<button class="btn sec" data-act="catalogo" style="width:100%;flex:none;margin:4px 0 10px">Enviar catálogo ou cards de várias peças</button>' : '') + (av.length ? '<button class="aviso" data-act="ir" data-v="insumos">' + svg('alerta', 18, '#8C6B2E') + '<span>' + av.length + ' com preço de material desatualizado</span></button>' : '') +
       (S.pecas.length ? grupos.map(g => { const ps = S.pecas.filter(p => (p.colecao || 'Sem coleção') === g); return ps.length ? '<div class="sec2">' + esc(g) + '</div><div class="lista">' + ps.sort((a, b) => a.nome.localeCompare(b.nome)).map(card).join('') + '</div>' : ''; }).join('') : '<p class="vazio">Nenhuma peça ainda. Toque em “Nova peça”, ou importe o backup do painel antigo em Mais.</p>') + fab('Nova peça', 'novo-pecas'));
   }
   function pontoOpts() {
@@ -299,7 +307,11 @@ export function boot(store) {
 
 
   // ---------- ajuste de roupa ----------
+  const precoPeca = p => (num(p.preco) > 0 ? num(p.preco) : calcPeca(p).sug);
   function calcAjuste(a) {
+    if (a.multi) { const itens = (a.itens || []).map(it => { const q = Math.max(numRaw(it.qtd), 0) || 0, v = num(it.vu) * q; return { d: it.nome || 'Item', q, v, sug: v, c: numRaw(it.custoUn) * q }; });
+      const bruto = itens.reduce((t, i) => t + i.v, 0), abat = Math.min(Math.max(num(a.abat), 0), bruto), total = bruto - abat, custo = itens.reduce((t, i) => t + i.c, 0);
+      return { itens, bruto, urg: 0, abat, total, custo, mat: 0, mao: 0, ind: 0, horas: 0, lucro: total - custo }; }
     if (a.notaPeca) { const q = Math.max(numRaw(a.qtd), 0) || 0, v = num(a.vu) * q, abat = Math.min(Math.max(num(a.abat), 0), v), total = v - abat, custo = numRaw(a.custoUn) * q;
       return { itens: [{ d: a.nome || 'Peça', q, v, sug: v }], bruto: v, urg: 0, abat, total, custo, mat: 0, mao: 0, ind: 0, horas: 0, lucro: total - custo }; }
     const c = cfg(), taxa = Math.min(num(c.taxa), 60) / 100; let mat = 0, mao = 0, ind = 0, bruto = 0, horas = 0; const itens = [];
@@ -380,11 +392,87 @@ export function boot(store) {
   }
   function vFormNotaPeca() {
     const d = S.draft, r = calcAjuste(d);
-    return tela(topo('Peças') + '<div class="tit">Notinha da peça</div><p class="mut sm">' + esc(d.nome) + '</p>' +
+    return tela(topo(d.multi ? 'Pedidos' : 'Peças') + '<div class="tit">' + (d.multi ? 'Notinha do pedido' : 'Notinha da peça') + '</div><p class="mut sm">' + esc(d.nome) + '</p>' +
       sel('Cliente', 'clienteId', [['', '— escolher ou digitar abaixo —']].concat(S.clientes.slice().sort((x, y) => x.nome.localeCompare(y.nome)).map(c => [c.id, c.nome]))) + inp('Ou nome sem ficha', 'clienteNome') +
       '<div class="lb">Documento</div><div class="chips wrap">' + ['Orçamento', 'Recibo'].map(t => chip(t, d.tipo === t, 'set', 'tipo', t)).join('') + '</div>' +
-      '<div class="duo2">' + inp('Quantidade', 'qtd', { mode: 'decimal' }) + inp('Valor de cada (R$)', 'vu', { mode: 'decimal' }) + '</div>' + inp('Desconto (R$)', 'abat', { mode: 'decimal' }) + inp('Prazo de entrega (opcional)', 'prazo', { type: 'date' }) + inp('Observações', 'obs', { area: true }) +
+      (d.multi ? (d.itens || []).map((it, i) => '<div class="lb">' + esc(it.nome || 'Item') + '</div><div class="duo2">' + inp('Quantidade', 'itens.' + i + '.qtd', { mode: 'decimal' }) + inp('Valor de cada (R$)', 'itens.' + i + '.vu', { mode: 'decimal' }) + '</div>').join('') : '<div class="duo2">' + inp('Quantidade', 'qtd', { mode: 'decimal' }) + inp('Valor de cada (R$)', 'vu', { mode: 'decimal' }) + '</div>') + inp('Desconto (R$)', 'abat', { mode: 'decimal' }) + inp('Prazo de entrega (opcional)', 'prazo', { type: 'date' }) + inp('Observações', 'obs', { area: true }) +
       '<div class="sec2">Resumo</div><div class="calc" id="calc">' + calcAjHtml(r) + '</div><p class="mut sm">Documento nº ' + numNota() + '. O número avança depois que você compartilha a foto.</p><div class="duo"><button class="btn sec" data-act="aj-copiar">Copiar texto</button><button class="btn sec" data-act="aj-foto">Compartilhar foto</button></div><div class="barra"><button class="btn" data-act="nota-venda">Registrar venda</button></div>');
+  }
+
+
+  // ---------- catálogo: cards e PDF de várias peças ----------
+  function selecionadas() { const ids = (S.draft && S.draft.sel) || []; return S.pecas.filter(p => ids.includes(p.id)).sort((a, b) => (COLECOES.indexOf(a.colecao) + 1 || 99) - (COLECOES.indexOf(b.colecao) + 1 || 99) || String(a.nome).localeCompare(String(b.nome), 'pt-BR')); }
+  async function desenharGrade(its, o) {
+    if (document.fonts && document.fonts.load) await Promise.all([document.fonts.load('50px "Kaushan Script"'), document.fonts.load('22px "Jost"'), document.fonts.load('600 22px "Jost"')]).catch(() => { });
+    const logo = await carregarImg('logo.png'), ims = await Promise.all(its.map(p => (p.fotos && p.fotos[0]) ? carregarImg(p.fotos[0]) : null));
+    const W = o.W, s = W / 1080, cols = o.cols || 2, m = 60 * s, gap = 26 * s, cw = (W - 2 * m - gap * (cols - 1)) / cols, rows = Math.ceil(its.length / cols), headH = 214 * s, footH = 120 * s;
+    const F = '"Jost", "Futura", "Avenir Next", system-ui, sans-serif', SC = '"Kaushan Script", "Brush Script MT", cursive', cv0 = document.createElement('canvas').getContext('2d');
+    cv0.font = '600 ' + 30 * s + 'px ' + F; const nl = its.map(p => quebrar(cv0, p.nome || 'Peça', cw).slice(0, 3)), maxL = Math.max(1, Math.max.apply(null, nl.map(x => x.length)));
+    const multiCol = new Set(its.map(p => p.colecao)).size > 1, th = maxL * 38 * s + (o.mostrar ? 72 * s : 8 * s) + (multiCol ? 30 * s : 0) + 16 * s;
+    let tileH, ph; if (o.H) { tileH = (o.H - headH - footH - gap * (rows - 1)) / rows; ph = Math.max(tileH - th, cw * .5); tileH = ph + th; } else { ph = cw * 1.15; tileH = ph + th; }
+    const H = o.H || Math.ceil(headH + rows * tileH + (rows - 1) * gap + footH);
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const c = cv.getContext('2d');
+    c.fillStyle = '#fbf8f2'; c.fillRect(0, 0, W, H); c.fillStyle = '#c9a66b'; c.fillRect(0, 0, W, 12 * s);
+    if (logo) { c.save(); rr(c, m, 44 * s, 76 * s, 76 * s, 16 * s); c.clip(); c.drawImage(logo, m, 44 * s, 76 * s, 76 * s); c.restore(); }
+    c.fillStyle = '#2f2a35'; c.font = 46 * s + 'px ' + SC; c.fillText('Somnium', m + 96 * s, 92 * s); const ws = c.measureText('Somnium').width;
+    c.fillStyle = '#6d6476'; c.font = 15 * s + 'px ' + F; try { c.letterSpacing = 4 * s + 'px'; } catch (e) { } c.fillText('ATELIÊ', m + 96 * s + ws + 14 * s, 92 * s); try { c.letterSpacing = '0px'; } catch (e) { }
+    c.fillStyle = '#2f2a35'; c.font = '600 ' + 36 * s + 'px ' + F; c.fillText(o.titulo || 'Catálogo', m, 176 * s);
+    if (o.sub) { c.textAlign = 'right'; c.fillStyle = '#6d6476'; c.font = 22 * s + 'px ' + F; c.fillText(o.sub, W - m, 176 * s); c.textAlign = 'left'; }
+    const traco = yy => { c.save(); c.setLineDash([6 * s, 5 * s]); c.strokeStyle = '#cfc5b8'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(m, yy); c.lineTo(W - m, yy); c.stroke(); c.restore(); }; traco(198 * s);
+    its.forEach((p, i) => {
+      const x = m + (i % cols) * (cw + gap), y = headH + Math.floor(i / cols) * (tileH + gap), im = ims[i];
+      c.save(); rr(c, x, y, cw, ph, 22 * s); c.clip(); c.fillStyle = '#f1ebe0'; c.fillRect(x, y, cw, ph);
+      if (im) { const k = Math.min(cw / im.width, ph / im.height), iw = im.width * k, ih = im.height * k; c.drawImage(im, x + (cw - iw) / 2, y + (ph - ih) / 2, iw, ih); } else if (logo) c.drawImage(logo, x + cw / 2 - 70 * s, y + ph / 2 - 70 * s, 140 * s, 140 * s);
+      c.restore(); c.save(); rr(c, x, y, cw, ph, 22 * s); c.lineWidth = 2; c.strokeStyle = '#e0d7ca'; c.stroke(); c.restore();
+      let ty = y + ph + 14 * s;
+      if (multiCol) { c.fillStyle = '#7a4fa3'; c.font = '600 ' + 18 * s + 'px ' + F; c.fillText(String(p.colecao || '').replace('Coleção ', '').toUpperCase(), x + 4 * s, ty + 20 * s); ty += 30 * s; }
+      c.fillStyle = '#2f2a35'; c.font = '600 ' + 30 * s + 'px ' + F; nl[i].forEach((t, k) => c.fillText(t, x + 4 * s, ty + 30 * s + k * 38 * s)); ty += nl[i].length * 38 * s + 8 * s;
+      if (o.mostrar) { const pv = money(precoPeca(p)); c.font = '600 ' + 28 * s + 'px ' + F; const wp = c.measureText(pv).width + 40 * s, bh = 52 * s; c.fillStyle = '#3a3541'; rr(c, x, ty, wp, bh, bh / 2); c.fill(); c.fillStyle = '#e9d3a6'; c.textBaseline = 'middle'; c.fillText(pv, x + 20 * s, ty + bh / 2 + 1); c.textBaseline = 'alphabetic'; }
+    });
+    traco(H - footH + 24 * s); c.fillStyle = '#6d6476'; c.font = 22 * s + 'px ' + F; c.fillText('Já nos segue nas redes sociais?', m, H - 44 * s); c.textAlign = 'right'; c.fillStyle = '#7a4fa3'; c.font = '600 ' + 24 * s + 'px ' + F; c.fillText('instagram.com/somniumatelie', W - m, H - 44 * s); c.textAlign = 'left';
+    return cv;
+  }
+  function tituloCat(its) { const cs = Array.from(new Set(its.map(p => p.colecao).filter(Boolean))); return cs.length === 1 ? cs[0] : 'Catálogo Somnium Ateliê'; }
+  function criarPdf(pags) {
+    const enc = new TextEncoder(), partes = [], offs = []; let pos = 0; const add = b => { const u = typeof b === 'string' ? enc.encode(b) : b; partes.push(u); pos += u.length; };
+    const n = pags.length, PW = 595.28, PH = 841.89; add('%PDF-1.4\n');
+    const obj = (id, fn) => { offs[id] = pos; add(id + ' 0 obj\n'); fn(); add('\nendobj\n'); };
+    obj(1, () => add('<< /Type /Catalog /Pages 2 0 R >>')); obj(2, () => add('<< /Type /Pages /Count ' + n + ' /Kids [' + pags.map((_, i) => (3 + 3 * i) + ' 0 R').join(' ') + '] >>'));
+    pags.forEach((p, i) => {
+      const cs = 'q ' + PW + ' 0 0 ' + PH + ' 0 0 cm /Im0 Do Q';
+      obj(3 + 3 * i, () => add('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + PW + ' ' + PH + '] /Resources << /XObject << /Im0 ' + (5 + 3 * i) + ' 0 R >> >> /Contents ' + (4 + 3 * i) + ' 0 R >>'));
+      obj(4 + 3 * i, () => add('<< /Length ' + cs.length + ' >>\nstream\n' + cs + '\nendstream'));
+      obj(5 + 3 * i, () => { add('<< /Type /XObject /Subtype /Image /Width ' + p.w + ' /Height ' + p.h + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + p.bytes.length + ' >>\nstream\n'); add(p.bytes); add('\nendstream'); });
+    });
+    const xr = pos; add('xref\n0 ' + (3 * n + 3) + '\n0000000000 65535 f \n'); for (let id = 1; id <= 3 * n + 2; id++) add(String(offs[id]).padStart(10, '0') + ' 00000 n \n');
+    add('trailer\n<< /Size ' + (3 * n + 3) + ' /Root 1 0 R >>\nstartxref\n' + xr + '\n%%EOF'); return new Blob(partes, { type: 'application/pdf' });
+  }
+  async function enviarArquivos(files, titulo, texto) {
+    if (navigator.canShare && navigator.canShare({ files })) { try { await navigator.share({ files, title: titulo, text: texto }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+    for (const f of files) { const u = URL.createObjectURL(f), el = document.createElement('a'); el.href = u; el.download = f.name; document.body.appendChild(el); el.click(); await new Promise(r => setTimeout(r, 400)); URL.revokeObjectURL(u); el.remove(); }
+    toast(files.length > 1 ? 'Arquivos salvos. Envie pelo WhatsApp' : 'Arquivo salvo. Envie pelo WhatsApp');
+  }
+  const jpgBlob = (cv, q) => new Promise(ok => cv.toBlob(ok, 'image/jpeg', q || .92));
+  async function catalogoImagens() {
+    const its = selecionadas(); if (!its.length) return toast('Marque ao menos uma peça'); toast('Gerando…');
+    const mostrar = S.draft.mostrar !== false, tit = tituloCat(its), grupos = []; for (let i = 0; i < its.length; i += 6) grupos.push(its.slice(i, i + 6)); const files = [];
+    for (let g = 0; g < grupos.length; g++) { const cv = await desenharGrade(grupos[g], { W: 1080, cols: 2, titulo: tit, sub: grupos.length > 1 ? (g + 1) + ' de ' + grupos.length : '', mostrar }); const b = await jpgBlob(cv); files.push(new File([b], 'Catalogo_Somnium_' + (g + 1) + '.jpg', { type: 'image/jpeg' })); }
+    await enviarArquivos(files, tit + ' — Somnium Ateliê', 'Somnium Ateliê · https://instagram.com/somniumatelie');
+  }
+  async function catalogoPdf() {
+    const its = selecionadas(); if (!its.length) return toast('Marque ao menos uma peça'); toast('Gerando o PDF…');
+    const mostrar = S.draft.mostrar !== false, tit = tituloCat(its), grupos = []; for (let i = 0; i < its.length; i += 4) grupos.push(its.slice(i, i + 4)); const pags = [];
+    for (let g = 0; g < grupos.length; g++) { const cv = await desenharGrade(grupos[g], { W: 1240, H: 1754, cols: 2, titulo: tit, sub: grupos.length > 1 ? 'Página ' + (g + 1) + ' de ' + grupos.length : '', mostrar }); const b = await jpgBlob(cv, .9); pags.push({ bytes: new Uint8Array(await b.arrayBuffer()), w: cv.width, h: cv.height }); }
+    const pdf = criarPdf(pags); S.pdfUltimo = pdf; await enviarArquivos([new File([pdf], 'Catalogo_Somnium.pdf', { type: 'application/pdf' })], tit + ' — Somnium Ateliê', 'Somnium Ateliê · https://instagram.com/somniumatelie');
+  }
+  function vCatalogo() {
+    const d = S.draft, sel = d.sel || [], grupos = COLECOES.concat(['Sem coleção']);
+    const linha = p => { const on = sel.includes(p.id); return '<button class="card row" data-act="cat-peca" data-v="' + p.id + '">' + ((p.fotos && p.fotos[0]) ? '<img class="th" src="' + p.fotos[0] + '" alt="">' : '<span class="th ph">' + svg('cam', 20, '#7A5FA0') + '</span>') + '<span class="tt"><b>' + esc(p.nome) + '</b><small>' + money(precoPeca(p)) + '</small></span><span class="ck' + (on ? ' on' : '') + '" aria-label="' + (on ? 'marcada' : 'não marcada') + '">' + (on ? '✓' : '') + '</span></button>'; };
+    const corpo = grupos.map(g => { const ps = S.pecas.filter(p => (p.colecao || 'Sem coleção') === g).sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR')); if (!ps.length) return ''; const todas = ps.every(p => sel.includes(p.id));
+      return '<div class="rowh"><span class="sec2">' + esc(g) + ' (' + ps.length + ')</span><span class="lk"><button data-act="cat-col" data-v="' + esc(g) + '">' + (todas ? 'Desmarcar coleção' : 'Marcar coleção inteira') + '</button></span></div><div class="lista">' + ps.map(linha).join('') + '</div>'; }).join('');
+    return tela(topo('Peças') + '<div class="tit">Enviar catálogo</div><p class="mut sm">Marque as peças ou uma coleção inteira e gere imagens (até 6 peças por imagem) ou um PDF com fotos e valores.</p>' +
+      '<div class="chips wrap">' + chip('Com valores', d.mostrar !== false, 'cat-valor', '', '1') + chip('Sem valores', d.mostrar === false, 'cat-valor', '', '0') + '</div>' + (S.pecas.length ? corpo : '<p class="vazio">Cadastre peças primeiro.</p>') +
+      '<div class="barra"><button class="btn sec" data-act="cat-img">Imagens (' + sel.length + ')</button><button class="btn" data-act="cat-pdf">PDF (' + sel.length + ')</button></div>');
   }
 
   // ---------- card da peça ----------
@@ -513,7 +601,7 @@ export function boot(store) {
     if (!S.cfg && !S.ready.cfg) { app.innerHTML = '<div class="login"><p class="sub">Abrindo…</p></div>'; return; }
     let h = '';
     if (S.draft) {
-      const m = { tabcard: vFormTabela, notapeca: vFormNotaPeca, cardpeca: vFormCardPeca, ajustes: vFormAjuste, pedidos: vFormPedido, agenda: vFormAgenda, clientes: vFormCliente, pecas: vFormPeca, insumos: vFormInsumo, vendas: vFormVenda, config: vConfig }; h = m[S.sub]();
+      const m = { catalogo: vCatalogo, tabcard: vFormTabela, notapeca: vFormNotaPeca, cardpeca: vFormCardPeca, ajustes: vFormAjuste, pedidos: vFormPedido, agenda: vFormAgenda, clientes: vFormCliente, pecas: vFormPeca, insumos: vFormInsumo, vendas: vFormVenda, config: vConfig }; h = m[S.sub]();
     } else h = ({ inicio: vInicio, pedidos: vPedidos, agenda: vAgenda, pecas: vPecas, ajustes: vAjustes, mais: vMais, clientes: vClientes, insumos: vInsumos, vendas: vVendas }[S.view] || vInicio)();
     const y = window.scrollY; app.innerHTML = h; if (S.keepScroll) window.scrollTo(0, y);
     if (Date.now() < (S.toastAte || 0)) { const tz = $('#toast'); if (tz) { tz.textContent = S.toastTxt; tz.classList.add('on'); } }
@@ -525,7 +613,7 @@ export function boot(store) {
   // ---------- rascunhos ----------
   function novoRascunho(col, extra) {
     const base = {
-      pedidos: { titulo: '', clienteId: '', prazo: '', valor: '', status: 'Aguardando', obs: '' },
+      pedidos: { titulo: '', clienteId: '', prazo: '', valor: '', status: 'Aguardando', obs: '', itens: [], abat: '', vendido: false },
       agenda: { titulo: '', data: S.dia, hora: '', obs: '' },
       clientes: { nome: '', whats: '', insta: '', med: {}, medData: '', obs: '' },
       pecas: { nome: '', colecao: 'Coleção Initium', tipo: 'Corda', mats: [], horas: '', emb: '', margem: '', preco: '', vitrine: true, texto: '', fotos: [], maq: { agulha: '', tensao: '', ponto: '', comp: '', larg: '', obs: '' } },
@@ -552,6 +640,7 @@ export function boot(store) {
     if (S.sub === 'pecas') { const c = $('#calc'); if (c) c.innerHTML = calcHtml(calcPeca(S.draft), S.draft); }
     if (S.sub === 'cardpeca') { clearTimeout(S.cardT); S.cardT = setTimeout(atualizarCard, 350); }
     if (S.sub === 'notapeca') { const c = $('#calc'); if (c) c.innerHTML = calcAjHtml(calcAjuste(S.draft)); }
+    if (S.sub === 'pedidos') { const c = $('#calc'); if (c) c.innerHTML = calcAjHtml(calcAjuste(Object.assign({ multi: true }, S.draft))); }
     if (S.sub === 'ajustes') { const c = $('#calc'); if (c) c.innerHTML = calcAjHtml(calcAjuste(S.draft)); }
     if (S.sub === 'insumos') { const p = $('#pu'); if (p) p.textContent = 'Preço por unidade: ' + money(numRaw(S.draft.qtd) > 0 ? numRaw(S.draft.preco) / numRaw(S.draft.qtd) : 0); }
   }
@@ -560,7 +649,24 @@ export function boot(store) {
   async function gravar(col) {
     lerTudo(); const d = clone(S.draft);
     if (col === 'config') { ['hora', 'ind', 'margem', 'taxa', 'urg'].forEach(k => d[k] = num(d[k])); d.tab = (d.tab || []).filter(t => String(t.n || '').trim()); await store.save('config', 'main', d); S.cfg = d; fechar(); S.view = 'mais'; rerender(); toast('✓ Configurações salvas'); return; }
-    if (col === 'pedidos') { if (!d.titulo.trim()) return toast('Escreva o que vai fazer'); const antes = d.id ? S.pedidos.find(p => p.id === d.id) : null; const id = await salvar(col, d); if (d.status === 'Entregue' && (!antes || antes.status !== 'Entregue') && num(d.valor) > 0 && !S.vendas.some(v => v.pedidoId === id) && confirm('Registrar esta entrega como venda de ' + money(num(d.valor)) + '?')) await salvar('vendas', { descricao: d.titulo, clienteId: d.clienteId || '', data: iso(new Date()), valor: d.valor, custo: '', pedidoId: id }); }
+    if (col === 'pedidos') {
+      d.itens = (d.itens || []).filter(it => it.pecaId || String(it.nome || '').trim()); d.itens.forEach(it => { if (!it.pecaId) it.pecaId = ''; });
+      const cc = calcAjuste(Object.assign({ multi: true }, d));
+      if (d.itens.length) { d.valor = cc.total; if (!String(d.titulo || '').trim()) d.titulo = d.itens.map(it => it.nome).join(', ').slice(0, 90); }
+      if (!String(d.titulo || '').trim()) return toast('Escreva o que vai fazer ou adicione peças');
+      const total = d.itens.length ? cc.total : num(d.valor), custo = Math.round(cc.custo * 100) / 100;
+      const antes = d.id ? S.pedidos.find(p => p.id === d.id) : null; let vendaId = d.vendaId || '';
+      if (!vendaId && d.id) { const vv = S.vendas.find(v => v.pedidoId === d.id); if (vv) vendaId = vv.id; }
+      if (d.vendido && !vendaId && !(total > 0)) { d.vendido = false; toast('Informe o valor para converter em venda'); return; }
+      if (!d.vendido && vendaId) { if (!confirm('Desmarcar remove a venda registrada. Continuar?')) return; await store.remove('vendas', vendaId); vendaId = ''; }
+      if (!d.vendido && !vendaId && d.status === 'Entregue' && (!antes || antes.status !== 'Entregue') && total > 0 && confirm('Registrar esta entrega como venda de ' + money(total) + '?')) d.vendido = true;
+      d.vendaId = vendaId; const id = await salvar(col, d);
+      if (d.vendido) {
+        const base = { descricao: d.titulo, clienteId: d.clienteId || '', valor: total, custo, pedidoId: id };
+        if (vendaId) { const vv = S.vendas.find(v => v.id === vendaId) || {}; await salvar('vendas', Object.assign({}, vv, base, { id: vendaId })); }
+        else { const vid = await salvar('vendas', Object.assign({ data: iso(new Date()) }, base)); await salvar(col, Object.assign({}, d, { id, vendaId: vid })); }
+      }
+    }
     else if (col === 'agenda') { if (!d.titulo.trim()) return toast('Escreva o que fazer'); await salvar(col, d); S.dia = d.data || S.dia; S.semana = 0; }
     else if (col === 'clientes') { if (!d.nome.trim()) return toast('Escreva o nome'); await salvar(col, d); }
     else if (col === 'pecas') {
@@ -609,7 +715,7 @@ export function boot(store) {
   document.addEventListener('input', e => { const el = e.target; if (el.dataset && el.dataset.f && S.draft && el.type !== 'checkbox' && el.tagName !== 'SELECT') setDraft(el); });
   document.addEventListener('change', e => {
     const el = e.target; if (el.id === 'arq' && el.files) { addFotos(el.files); return; } if (el.id === 'arqbk' && el.files && el.files[0]) { guard(importar)(el.files[0]); el.value = ''; return; }
-    if (el.dataset && el.dataset.f && S.draft) { setDraft(el); if (S.sub === 'insumos' && el.dataset.f === 'fornecedor') rerender(true); }
+    if (el.dataset && el.dataset.f && S.draft) { setDraft(el); if (S.sub === 'insumos' && el.dataset.f === 'fornecedor') rerender(true); const mm = S.sub === 'pedidos' && /^itens\.(\d+)\.pecaId$/.exec(el.dataset.f); if (mm) { const it = S.draft.itens[+mm[1]], p = S.pecas.find(x => x.id === el.value); if (p) { it.nome = p.nome; it.vu = String(precoPeca(p)).replace('.', ','); it.custoUn = Math.round(calcPeca(p).custo * 100) / 100; if (!it.qtd) it.qtd = '1'; } else { it.nome = ''; it.vu = ''; it.custoUn = 0; } rerender(true); } if (S.sub === 'pedidos' && el.dataset.f === 'vendido') rerender(true); }
   });
   async function addFotos(files) {
     lerTudo(); toast('Preparando foto…');
@@ -646,10 +752,10 @@ export function boot(store) {
       'atualizar-precos': () => guard(atualizarPrecos)(),
       backup: () => backup(),
       restaurar: () => { const f = $('#arqbk'); if (f) f.click(); },
-      'ins-pick': () => { const i = S.insumos.find(x => x.id === v); if (i) { lerTudo(); S.draft.mats.push({ nome: i.nome, un: i.un || '', precoUn: String(Math.round(i.precoUn * 10000) / 10000).replace('.', ','), uso: '' }); } fecharModal(); rerender(true); },
+      'ins-pick': () => { const i = S.insumos.find(x => x.id === v); if (i) { lerTudo(); S.draft.mats.push({ nome: nomeIns(i), un: i.un || '', precoUn: String(Math.round(i.precoUn * 10000) / 10000).replace('.', ','), uso: '' }); } fecharModal(); rerender(true); },
       'modal-x': () => fecharModal(),
       'nota-peca': () => { lerTudo(); const d = S.draft, r = calcPeca(d), pr = String(d.preco).trim() === '' ? r.sug : numRaw(d.preco); abrir('notapeca', { notaPeca: true, pecaId: d.id, nome: d.nome, clienteId: '', clienteNome: '', tipo: 'Recibo', qtd: '1', vu: String(pr).replace('.', ','), abat: '', prazo: '', obs: '', custoUn: Math.round(r.custo * 100) / 100 }); },
-      'nota-venda': () => guard(async () => { lerTudo(); const d = S.draft, c = calcAjuste(d); if (!(c.total > 0)) return toast('Informe o valor'); if (!confirm('Registrar venda de ' + money(c.total) + '?')) return; await salvar('vendas', { descricao: d.nome + (numRaw(d.qtd) > 1 ? ' (' + d.qtd + 'x)' : ''), clienteId: d.clienteId || '', data: iso(new Date()), valor: c.total, custo: Math.round(c.custo * 100) / 100, pecaId: d.pecaId || '' }); toast('Venda registrada'); fechar(); })(),
+      'nota-venda': () => guard(async () => { lerTudo(); const d = S.draft, c = calcAjuste(d); if (!(c.total > 0)) return toast('Informe o valor'); if (!confirm('Registrar venda de ' + money(c.total) + '?')) return; if (d.multi && d.pedidoId && S.vendas.some(v => v.pedidoId === d.pedidoId)) return toast('Este pedido já está registrado como venda'); const vid = await salvar('vendas', { descricao: d.multi ? d.nome : d.nome + (numRaw(d.qtd) > 1 ? ' (' + d.qtd + 'x)' : ''), clienteId: d.clienteId || '', data: iso(new Date()), valor: c.total, custo: Math.round(c.custo * 100) / 100, pecaId: d.pecaId || '', pedidoId: d.pedidoId || '' }); if (d.multi && d.pedidoId) { const pe = S.pedidos.find(p => p.id === d.pedidoId); if (pe) await salvar('pedidos', Object.assign({}, pe, { vendido: true, vendaId: vid })); } toast('✓ Venda registrada'); fechar(); })(),
       'tab-add': () => { lerTudo(); (S.draft.tab = S.draft.tab || []).push({ n: '', m: '', v: '' }); rerender(true); },
       'tab-del': () => { lerTudo(); S.draft.tab.splice(+v, 1); rerender(true); },
       'aj-add': () => escolherServico(),
@@ -659,6 +765,15 @@ export function boot(store) {
       'card-peca': () => { lerTudo(); const d = S.draft, r = calcPeca(d), pr = String(d.preco).trim() === '' ? r.sug : numRaw(d.preco); abrir('cardpeca', { pecaId: d.id, nome: d.nome, colecao: d.colecao, texto: d.texto || '', fotos: (d.fotos || []).slice(), usar: (d.fotos || []).map((f, i) => i).slice(0, 4), preco: pr, mostrar: true }); },
       'card-foto': () => { lerTudo(); const u = S.draft.usar || [], i = +v, k = u.indexOf(i); if (k >= 0) { if (u.length > 1) u.splice(k, 1); } else if (u.length < 4) u.push(i); S.draft.usar = u; rerender(true); },
       'ins-cat': () => { S.insAb = Object.assign({}, S.insAb); S.insAb[v] = !S.insAb[v]; rerender(true); },
+      'ped-add': () => { lerTudo(); (S.draft.itens = S.draft.itens || []).push({ pecaId: '', nome: '', qtd: '1', vu: '', custoUn: 0 }); rerender(true); },
+      'ped-del': () => { lerTudo(); S.draft.itens.splice(+v, 1); rerender(true); },
+      'nota-pedido': () => { lerTudo(); const d = S.draft, itens = (d.itens || []).filter(it => it.pecaId || String(it.nome || '').trim()); if (!itens.length) return toast('Adicione peças ao pedido'); abrir('notapeca', { multi: true, pedidoId: d.id || '', nome: d.titulo || itens.map(it => it.nome).join(', '), itens: clone(itens), clienteId: d.clienteId || '', clienteNome: '', tipo: 'Orçamento', abat: d.abat || '', prazo: d.prazo || '', obs: d.obs || '' }); },
+      catalogo: () => abrir('catalogo', { sel: [], mostrar: true }),
+      'cat-peca': () => { const u = S.draft.sel || [], k = u.indexOf(v); if (k >= 0) u.splice(k, 1); else u.push(v); S.draft.sel = u; rerender(true); },
+      'cat-col': () => { const ids = S.pecas.filter(p => (p.colecao || 'Sem coleção') === v).map(p => p.id), u = S.draft.sel || []; S.draft.sel = ids.every(i => u.includes(i)) ? u.filter(i => !ids.includes(i)) : Array.from(new Set(u.concat(ids))); rerender(true); },
+      'cat-valor': () => { S.draft.mostrar = v === '1'; rerender(true); },
+      'cat-img': () => guard(catalogoImagens)(),
+      'cat-pdf': () => guard(catalogoPdf)(),
       'tabela-card': () => abrir('tabcard', {}),
       'tabela-share': () => guard(tabelaFoto)(),
       'card-valor': () => { lerTudo(); S.draft.mostrar = v === '1'; rerender(true); },
@@ -670,9 +785,11 @@ export function boot(store) {
     if (fa[a]) fa[a]();
   });
   function escolherInsumo() {
-    const ult = ultimoPreco(); const itens = Object.keys(ult).map(k => ult[k]).sort((a, b) => a.nome.localeCompare(b.nome));
+    const ult = ultimoPreco(); const itens = Array.from(new Set(Object.keys(ult).map(k => ult[k]))).sort((a, b) => nomeIns(a).localeCompare(nomeIns(b), 'pt-BR'));
     const m = document.createElement('div'); m.className = 'modal'; m.id = 'modal';
-    m.innerHTML = '<div class="mc"><div class="rowh"><b>Escolher insumo</b><button class="x" data-act="modal-x" aria-label="Fechar">' + svg('x') + '</button></div>' + (itens.length ? itens.map(i => '<button class="card row" data-act="ins-pick" data-v="' + i.id + '"><span class="tt"><b>' + esc(i.nome) + '</b><small>' + money(i.precoUn) + ' por ' + esc(i.un || 'unidade') + '</small></span></button>').join('') : '<p class="vazio">Cadastre compras em Insumos primeiro.</p>') + '</div>';
+    const lin = i => '<button class="card row" data-act="ins-pick" data-v="' + i.id + '"><span class="tt"><b>' + esc(i.nome) + (i.cor ? ' <span class="cor">' + esc(i.cor) + '</span>' : '') + '</b><small>' + money(i.precoUn) + ' por ' + esc(i.un || 'unidade') + (i.fornecedor ? ' · ' + esc(i.fornecedor) : '') + '</small></span></button>';
+    const corpo = CATS_INS.map(c => { const l = itens.filter(i => catIns(i) === c); return l.length ? '<div class="sec2">' + c + '</div>' + l.map(lin).join('') : ''; }).join('');
+    m.innerHTML = '<div class="mc"><div class="rowh"><b>Escolher insumo</b><button class="x" data-act="modal-x" aria-label="Fechar">' + svg('x') + '</button></div>' + (itens.length ? corpo : '<p class="vazio">Cadastre compras em Insumos primeiro.</p>') + '</div>';
     document.body.appendChild(m);
   }
   function fecharModal() { const m = $('#modal'); if (m) m.remove(); }
@@ -698,5 +815,5 @@ export function boot(store) {
     render();
   });
   render();
-  return { S, calcPeca, avisosPreco, importar, render, desenharNota, desenharCard, desenharTabela, calcAjuste };
+  return { S, calcPeca, avisosPreco, importar, render, desenharNota, desenharCard, desenharTabela, desenharGrade, criarPdf, selecionadas, calcAjuste };
 }
